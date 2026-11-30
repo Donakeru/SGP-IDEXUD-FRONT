@@ -19,10 +19,21 @@ export const ROLE_CAPABILITIES = {
     'comentar',
     'cargar_propuesta',
   ],
-  // TODO: habilitar cuando se definan sus permisos (agregar una línea por rol):
-  // juridica: [...],
-  // licitaciones: [...],
-  // comite_central_extension: [...],
+  juridica: [
+    'ver_propuestas',
+    'comentar',
+    'cargar_propuesta',
+  ],
+  licitaciones: [
+    'ver_propuestas',
+    'comentar',
+    'cargar_propuesta',
+  ],
+  comite_central_extension: [
+    'ver_propuestas',
+    'comentar',
+    'cargar_propuesta',
+  ],
 } as const satisfies Record<string, readonly Capability[]>
 
 // TODO: la capacidad 'decidir_propuesta' (aprobar/rechazar) está declarada en
