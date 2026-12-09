@@ -13,6 +13,7 @@ import FileInput from '../../components/forms/FileInput'
 import Alert from '../../components/Alert'
 import Modal from '../../components/Modal'
 import TextArea from '../../components/forms/TextArea'
+import { valueOrFallback } from '../../utils/text'
 import type {
   ReviewProposal,
   ReviewStatus,
@@ -729,17 +730,17 @@ export default function Review() {
                   <DataRow label="Entidad o dependencia" value={selected.entity} />
                   <DataRow label="Tipo de postulante" value={selected.applicantType} />
                   <DataRow label="NIT o identificación" value={selected.nit ?? 'No aplica'} />
-                  <DataRow label="Tipo de propuesta" value={selected.proposalType ?? 'No especificado'} />
+                  <DataRow label="Tipo de propuesta" value={valueOrFallback(selected.proposalType, 'No especificado')} />
                   <DataRow label="Contacto responsable" value={selected.contactName} />
                   <DataRow label="Correo electrónico" value={selected.contactEmail} />
                 </dl>
                 {isInfoExpanded && (
                   <dl className="grid gap-x-6 gap-y-3 border-t border-line-soft pt-3 sm:grid-cols-2">
-                    <DataRow label="Cargo del contacto" value={selected.role ?? 'No especificado'} />
-                    <DataRow label="Teléfono" value={selected.phone ?? 'No especificado'} />
+                    <DataRow label="Cargo del contacto" value={valueOrFallback(selected.role, 'No especificado')} />
+                    <DataRow label="Teléfono" value={valueOrFallback(selected.phone, 'No especificado')} />
                     <DataRow label="Fecha estimada de inicio" value={selected.startDate ?? 'No especificada'} />
                     <div className="sm:col-span-2">
-                      <DataRow label="Justificación o necesidad" value={selected.justification ?? 'No especificada'} />
+                      <DataRow label="Justificación o necesidad" value={valueOrFallback(selected.justification, 'No especificada')} />
                     </div>
                   </dl>
                 )}

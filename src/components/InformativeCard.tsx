@@ -7,6 +7,8 @@ export type InformativeCardData = {
   id: string
   value: string | number
   label: string
+  /** Texto secundario bajo la etiqueta, por ejemplo "Últimos 7 días". */
+  description?: string
   icon: ReactNode
   variant?: InformativeCardVariant
   trend?: {
@@ -50,7 +52,7 @@ export default function InformativeCard({
           <article
             className="flex min-h-[132px] flex-col rounded-lg border border-line bg-white p-4 shadow-[0_4px_14px_rgba(38,38,38,0.05)]"
             key={card.id}
-            aria-label={`${card.value} ${card.label}`}
+            aria-label={`${card.value} ${card.label}${card.description ? `, ${card.description}` : ''}`}
           >
             <div className="mb-3 flex items-start justify-between gap-3">
               <span
@@ -71,6 +73,9 @@ export default function InformativeCard({
               {card.value}
             </strong>
             <span className="mt-0.5 text-[10px] text-muted">{card.label}</span>
+            {card.description && (
+              <small className="mt-0.5 text-[8px] text-muted">{card.description}</small>
+            )}
           </article>
         )
       })}

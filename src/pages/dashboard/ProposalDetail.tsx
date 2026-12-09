@@ -1,10 +1,13 @@
 import { ChatBubbleLeftRightIcon, PaperClipIcon } from '@heroicons/react/24/outline'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { usePermissions } from '../../auth/usePermissions'
 import { useAuth } from '../../auth/useAuth'
 import Alert from '../../components/Alert'
 import Can from '../../components/auth/Can'
-import CommentComposer from '../../components/comments/CommentComposer'
+import CommentComposer, {
+  type CommentComposerHandle,
+} from '../../components/comments/CommentComposer'
 import CommentList from '../../components/comments/CommentList'
 import DocumentUploadDialog from '../../components/documents/DocumentUploadDialog'
 import FileInput from '../../components/forms/FileInput'
@@ -18,6 +21,7 @@ import {
   uploadProposalDocument,
 } from '../../services/proposalService'
 import { isAbortError } from '../../services/http/errors'
+import { valueOrFallback } from '../../utils/text'
 import type { Comment, NewCommentInput } from '../../types/comment/Comment'
 import type { ProposalDetailComment, ProposalDetailResponse } from '../../types/proposal/ProposalDetail'
 
@@ -55,6 +59,7 @@ function toComment(proposalUuid: string, comment: ProposalDetailComment): Commen
     text: comment.content,
     category: comment.category,
     documentName: comment.documentName ?? undefined,
+    documentUuid: comment.documentUuid ?? undefined,
     createdAt: comment.createdAt,
     author: { id: 0, name: comment.author, role: 'Usuario' },
   }
@@ -64,6 +69,8 @@ export default function ProposalDetail() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { user } = useAuth()
+  const canComment = usePermissions().can('comentar')
+  const composerRef = useRef<CommentComposerHandle>(null)
   const proposalUuid = searchParams.get('uuid') ?? ''
   const [detail, setDetail] = useState<ProposalDetailResponse | null>(null)
   const [comments, setComments] = useState<Comment[]>([])
@@ -285,17 +292,17 @@ export default function ProposalDetail() {
             <div><dt className="text-[9px] text-muted">Entidad</dt><dd className="text-[11px] font-semibold text-ink">{detail.entity}</dd></div>
             <div><dt className="text-[9px] text-muted">Contacto</dt><dd className="text-[11px] font-semibold text-ink">{detail.contactName}</dd></div>
             <div><dt className="text-[9px] text-muted">Correo</dt><dd className="text-[11px] font-semibold text-ink">{detail.contactEmail}</dd></div>
-            <div><dt className="text-[9px] text-muted">Tipo de propuesta</dt><dd className="text-[11px] font-semibold text-ink">{detail.proposalType ?? 'No especificado'}</dd></div>
+            <div><dt className="text-[9px] text-muted">Tipo de propuesta</dt><dd className="text-[11px] font-semibold text-ink">{valueOrFallback(detail.proposalType, 'No especificado')}</dd></div>
           </dl>
           {isInfoExpanded && (
             <dl className="grid gap-x-6 gap-y-3 border-t border-line-soft pt-3 sm:grid-cols-2 lg:grid-cols-4">
               <div><dt className="text-[9px] text-muted">NIT o identificación</dt><dd className="text-[11px] font-semibold text-ink">{detail.nit ?? 'No aplica'}</dd></div>
-              <div><dt className="text-[9px] text-muted">Cargo del contacto</dt><dd className="text-[11px] font-semibold text-ink">{detail.role ?? 'No especificado'}</dd></div>
-              <div><dt className="text-[9px] text-muted">Teléfono</dt><dd className="text-[11px] font-semibold text-ink">{detail.phone ?? 'No especificado'}</dd></div>
+              <div><dt className="text-[9px] text-muted">Cargo del contacto</dt><dd className="text-[11px] font-semibold text-ink">{valueOrFallback(detail.role, 'No especificado')}</dd></div>
+              <div><dt className="text-[9px] text-muted">Teléfono</dt><dd className="text-[11px] font-semibold text-ink">{valueOrFallback(detail.phone, 'No especificado')}</dd></div>
               <div><dt className="text-[9px] text-muted">Fecha estimada de inicio</dt><dd className="text-[11px] font-semibold text-ink">{detail.startDate ?? 'No especificada'}</dd></div>
               <div className="sm:col-span-2 lg:col-span-4">
                 <dt className="text-[9px] text-muted">Justificación o necesidad</dt>
-                <dd className="text-[11px] leading-4 text-body">{detail.justification ?? 'No especificada'}</dd>
+                <dd className="text-[11px] leading-4 text-body">{valueOrFallback(detail.justification, 'No especificada')}</dd>
               </div>
             </dl>
           )}
@@ -360,10 +367,12 @@ export default function ProposalDetail() {
               isLoadingMore={isLoadingMoreComments}
               onLoadMore={() => void loadMoreComments()}
               loadMoreError={loadMoreError}
+              onReply={canComment ? (comment) => composerRef.current?.reply(comment) : undefined}
             />
           )}
           <Can capability="comentar">
             <CommentComposer
+              ref={composerRef}
               documents={detail.documents.map((document) => ({
                 uuid: document.uuid_archivo,
                 name: document.name,

@@ -9,6 +9,9 @@ export const COMMENT_CATEGORIES: readonly CommentCategory[] = [
   'Rechazado',
 ]
 
+/** Largo máximo del texto de un comentario, el del backend. */
+export const COMMENT_MAX_LENGTH = 5000
+
 export type CommentAuthor = {
   id: number
   name: string
@@ -23,6 +26,8 @@ export type Comment = {
   category: CommentCategory
   /** Documento al que se refiere el comentario, si aplica. */
   documentName?: string
+  /** `uuid_archivo` del documento al que se refiere el comentario, si aplica. */
+  documentUuid?: string
   /** Fecha de creación en formato ISO 8601. */
   createdAt: string
   author: CommentAuthor

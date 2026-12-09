@@ -16,6 +16,7 @@ import {
 import { DEFAULT_FORBIDDEN_MESSAGE } from '../services/http/forbiddenNotifier'
 import { setTokenProvider } from '../services/http/tokenProvider'
 import type { User } from '../types/user/User'
+import { clearProposalDraft } from '../utils/proposalDraft'
 import { AuthContext, type AuthContextValue } from './AuthContext'
 import { createTokenProvider, getKeycloak, initKeycloak } from './keycloak/keycloakClient'
 import { normalizeUser } from './userGuards'
@@ -169,6 +170,7 @@ function KeycloakSession({
   }, [settings])
 
   const logout = useCallback(() => {
+    clearProposalDraft()
     setHasSignedOut(true)
     setTokenProvider(null)
     setPhase({ name: 'signing-out' })

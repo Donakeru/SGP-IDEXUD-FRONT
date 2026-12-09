@@ -1,17 +1,38 @@
 import { PaperAirplaneIcon } from '@heroicons/react/24/outline'
-import { useId, useState, type FormEvent } from 'react'
+import {
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type FormEvent,
+  type Ref,
+} from 'react'
+import { flushSync } from 'react-dom'
 import Button from '../Button'
 import Modal from '../Modal'
 import Select from '../forms/Select'
 import TextArea from '../forms/TextArea'
 import {
   COMMENT_CATEGORIES,
+  COMMENT_MAX_LENGTH,
+  type Comment,
   type CommentCategory,
   type CommentDocumentOption,
   type NewCommentInput,
 } from '../../types/comment/Comment'
+import { buildReplyQuote } from '../../utils/commentReply'
+
+/** Lo que el composer expone a quien lo contiene. */
+export type CommentComposerHandle = {
+  /**
+   * Prepara una respuesta: precarga una cita del comentario (después de lo que
+   * ya estaba escrito), conserva su documento y enfoca el campo.
+   */
+  reply: (comment: Comment) => void
+}
 
 type CommentComposerProps = {
+  ref?: Ref<CommentComposerHandle>
   /** Documentos para el selector "Documento relacionado" (`uuid` = `uuid_archivo`). */
   documents?: readonly CommentDocumentOption[]
   /**
@@ -28,11 +49,13 @@ type CommentComposerProps = {
  * decide si se muestra (por ejemplo con `<Can capability="comentar">`).
  */
 export default function CommentComposer({
+  ref,
   documents = [],
   onSubmit,
   className = 'border-t border-line-soft p-3.5',
 }: CommentComposerProps) {
   const textId = useId()
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const errorId = `${textId}-error`
   const [text, setText] = useState('')
   const [category, setCategory] = useState<CommentCategory>('Visto bueno')
@@ -41,6 +64,44 @@ export default function CommentComposer({
   const [isConfirmationOpen, setIsConfirmationOpen] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      reply: (comment) => {
+        if (isSubmitting || isConfirmationOpen) {
+          return
+        }
+
+        const written = text.trimEnd()
+        const quote = buildReplyQuote(
+          comment,
+          COMMENT_MAX_LENGTH - (written ? written.length + 2 : 0),
+        )
+
+        if (quote) {
+          flushSync(() => {
+            setText(written ? `${written}\n\n${quote}` : quote)
+            setError(null)
+
+            if (comment.documentUuid && documents.some((item) => item.uuid === comment.documentUuid)) {
+              setDocumentUuid(comment.documentUuid)
+            }
+          })
+        }
+
+        const textarea = textareaRef.current
+
+        if (textarea) {
+          textarea.focus()
+          textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+          textarea.scrollTop = textarea.scrollHeight
+          textarea.scrollIntoView({ block: 'nearest' })
+        }
+      },
+    }),
+    [documents, isConfirmationOpen, isSubmitting, text],
+  )
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -103,7 +164,9 @@ export default function CommentComposer({
         </label>
         <TextArea
           id={textId}
+          ref={textareaRef}
           className="mt-2 !min-h-[72px] !text-[9px]"
+          maxLength={COMMENT_MAX_LENGTH}
           value={text}
           disabled={isSubmitting}
           aria-describedby={error ? errorId : undefined}

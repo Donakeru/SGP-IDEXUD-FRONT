@@ -21,7 +21,67 @@ import type { ApplicantType } from '../../types/proposal/ApplicantType'
 import type { FormErrors } from '../../types/proposal/FormErrors'
 import type { FormValues } from '../../types/proposal/FormValues'
 import type { CreateProposalDto } from '../../types/proposal/CreateProposalDto'
+import {
+  clearProposalDraft,
+  loadProposalDraft,
+  saveProposalDraft,
+} from '../../utils/proposalDraft'
 
+/** Límites del backend (caracteres). */
+const LIMITS = {
+  title: 255,
+  description: 5000,
+  justification: 5000,
+  contactName: 255,
+  role: 255,
+  organizationName: 255,
+  nit: 50,
+  phone: 50,
+  email: 254,
+} as const
+
+const MAX_FILES = 10
+const MAX_TOTAL_FILES_MB = 50
+const MAX_TOTAL_FILES_BYTES = MAX_TOTAL_FILES_MB * 1024 * 1024
+
+/** Fecha de hoy en hora local, formato yyyy-mm-dd (el de `<input type="date">`). */
+function getTodayLocal() {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+
+  return `${now.getFullYear()}-${month}-${day}`
+}
+
+function tooLong(label: string, max: number) {
+  return `${label} no puede superar ${max} caracteres.`
+}
+
+const NOTIFICATIONS = {
+  draft: {
+    title: 'Borrador guardado',
+    description:
+      'Guardamos los datos del formulario mientras dure esta sesión. Los archivos adjuntos no se guardan: tendrás que volver a seleccionarlos.',
+  },
+  'draft-error': {
+    title: 'No se pudo guardar el borrador',
+    description: 'El navegador no permitió guardar los datos del formulario.',
+  },
+  restored: {
+    title: 'Borrador recuperado',
+    description:
+      'Recuperamos los datos que guardaste en esta sesión. Los archivos adjuntos no se guardan: vuelve a seleccionarlos.',
+  },
+  success: {
+    title: 'Propuesta enviada correctamente',
+    description: 'La propuesta fue registrada correctamente.',
+  },
+} as const
+
+type FilesSummary = {
+  count: number
+  totalBytes: number
+}
 
 const initialValues: FormValues = {
   applicantType: '',
@@ -42,6 +102,7 @@ function validateForm(
   values: FormValues,
   hasFacultyApproval: boolean,
   privacyAccepted: boolean,
+  files: FilesSummary,
 ): FormErrors {
   const errors: FormErrors = {}
 
@@ -50,31 +111,62 @@ function validateForm(
   }
   if (!values.organizationName.trim()) {
     errors.organizationName = 'Ingresa el nombre de la entidad o dependencia.'
+  } else if (values.organizationName.length > LIMITS.organizationName) {
+    errors.organizationName = tooLong('El nombre de la entidad', LIMITS.organizationName)
   }
   if (values.applicantType === 'Entidad externa' && !values.nit.trim()) {
     errors.nit = 'El NIT es obligatorio para entidades externas.'
+  } else if (values.nit.length > LIMITS.nit) {
+    errors.nit = tooLong('El NIT', LIMITS.nit)
   }
   if (!values.contactName.trim()) {
     errors.contactName = 'Ingresa el nombre del contacto responsable.'
+  } else if (values.contactName.length > LIMITS.contactName) {
+    errors.contactName = tooLong('El nombre del contacto', LIMITS.contactName)
+  }
+  if (values.role.length > LIMITS.role) {
+    errors.role = tooLong('El cargo', LIMITS.role)
   }
   if (!values.email.trim()) {
     errors.email = 'Ingresa un correo electrónico.'
   } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) {
     errors.email = 'Ingresa un correo electrónico válido.'
+  } else if (values.email.length > LIMITS.email) {
+    errors.email = tooLong('El correo electrónico', LIMITS.email)
+  }
+  if (values.phone.length > LIMITS.phone) {
+    errors.phone = tooLong('El teléfono', LIMITS.phone)
   }
   if (!values.title.trim()) {
     errors.title = 'El título de la propuesta es obligatorio.'
+  } else if (values.title.length > LIMITS.title) {
+    errors.title = tooLong('El título', LIMITS.title)
   }
   if (!values.proposalType) {
     errors.proposalType = 'Selecciona el tipo de propuesta.'
+  }
+  if (!values.startDate) {
+    errors.startDate = 'Selecciona la fecha estimada de inicio.'
+  } else if (values.startDate < getTodayLocal()) {
+    errors.startDate = 'La fecha de inicio no puede ser anterior a hoy.'
   }
   if (!values.description.trim()) {
     errors.description = 'Describe el objeto de la propuesta.'
   } else if (values.description.trim().length < 20) {
     errors.description = 'La descripción debe tener al menos 20 caracteres.'
+  } else if (values.description.length > LIMITS.description) {
+    errors.description = tooLong('La descripción', LIMITS.description)
+  }
+  if (values.justification.length > LIMITS.justification) {
+    errors.justification = tooLong('La justificación', LIMITS.justification)
   }
   if (values.applicantType === 'Facultad' && !hasFacultyApproval) {
     errors.facultyApproval = 'Adjunta el aval firmado de la facultad.'
+  }
+  if (files.count > MAX_FILES) {
+    errors.files = `Puedes adjuntar máximo ${MAX_FILES} archivos por envío (llevas ${files.count}).`
+  } else if (files.totalBytes > MAX_TOTAL_FILES_BYTES) {
+    errors.files = `El tamaño total de los archivos no puede superar ${MAX_TOTAL_FILES_MB} MB.`
   }
   if (!privacyAccepted) {
     errors.privacy = 'Debes autorizar el tratamiento de tus datos personales.'
@@ -86,14 +178,21 @@ function validateForm(
 export default function NewProposal() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const [values, setValues] = useState<FormValues>(initialValues)
+  const userId = user?.id_usuario
+  // El borrador se lee una sola vez, al montar la pantalla.
+  const [restoredDraft] = useState(() =>
+    userId === undefined ? null : loadProposalDraft(userId),
+  )
+  const [values, setValues] = useState<FormValues>(restoredDraft ?? initialValues)
   const [touched, setTouched] = useState<Partial<Record<keyof FormValues, boolean>>>({})
   const [privacyAccepted, setPrivacyAccepted] = useState(false)
   const [proposalFiles, setProposalFiles] = useState<File[]>([])
   const [facultyFiles, setFacultyFiles] = useState<File[]>([])
   const [submitAttempted, setSubmitAttempted] = useState(false)
   const [confirmationOpen, setConfirmationOpen] = useState(false)
-  const [notification, setNotification] = useState<'draft' | 'success' | null>(null)
+  const [notification, setNotification] = useState<
+    'draft' | 'draft-error' | 'restored' | 'success' | null
+  >(restoredDraft ? 'restored' : null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submissionError, setSubmissionError] = useState<string | null>(null)
 
@@ -123,10 +222,14 @@ export default function NewProposal() {
 
   const isFaculty = values.applicantType === 'Facultad'
   
-  const errors = useMemo(
-    () => validateForm(values, facultyFiles.length > 0, privacyAccepted),
-    [facultyFiles.length, privacyAccepted, values],
-  )
+  const errors = useMemo(() => {
+    const allFiles = [...proposalFiles, ...facultyFiles]
+
+    return validateForm(values, facultyFiles.length > 0, privacyAccepted, {
+      count: allFiles.length,
+      totalBytes: allFiles.reduce((total, file) => total + file.size, 0),
+    })
+  }, [facultyFiles, privacyAccepted, proposalFiles, values])
   const visibleErrorCount = Object.keys(errors).length
 
   const updateField = <K extends keyof FormValues>(
@@ -152,6 +255,12 @@ export default function NewProposal() {
 
     setSubmissionError(null)
     setConfirmationOpen(true)
+  }
+
+  const saveDraft = () => {
+    setNotification(
+      userId !== undefined && saveProposalDraft(userId, values) ? 'draft' : 'draft-error',
+    )
   }
 
   const confirmSubmission = async () => {
@@ -180,6 +289,7 @@ export default function NewProposal() {
 
     try {
       await createProposal(proposalDto)
+      clearProposalDraft()
       setConfirmationOpen(false)
       setNotification('success')
     } catch (error) {
@@ -261,6 +371,7 @@ export default function NewProposal() {
             >
               <Input
                 error={shouldShowError('organizationName') ? errors.organizationName : undefined}
+                maxLength={LIMITS.organizationName}
                 value={values.organizationName}
                 onChange={(event) => updateField('organizationName', event.target.value)}
                 placeholder="Ej. Facultad de Ingeniería"
@@ -275,6 +386,7 @@ export default function NewProposal() {
             >
               <Input
                 error={shouldShowError('nit') ? errors.nit : undefined}
+                maxLength={LIMITS.nit}
                 value={values.nit}
                 onChange={(event) => updateField('nit', event.target.value)}
                 placeholder="Ej. 899.999.230-7"
@@ -294,13 +406,20 @@ export default function NewProposal() {
             >
               <Input
                 error={shouldShowError('contactName') ? errors.contactName : undefined}
+                maxLength={LIMITS.contactName}
                 value={values.contactName}
                 onChange={(event) => updateField('contactName', event.target.value)}
                 placeholder="Nombre y apellidos"
               />
             </Field>
-            <Field label="Cargo" optional="Opcional">
+            <Field
+              label="Cargo"
+              optional="(opcional)"
+              error={shouldShowError('role') ? errors.role : undefined}
+            >
               <Input
+                error={shouldShowError('role') ? errors.role : undefined}
+                maxLength={LIMITS.role}
                 value={values.role}
                 onChange={(event) => updateField('role', event.target.value)}
                 placeholder="Ej. Directora de proyectos"
@@ -315,14 +434,21 @@ export default function NewProposal() {
               <Input
                 error={shouldShowError('email') ? errors.email : undefined}
                 type="email"
+                maxLength={LIMITS.email}
                 value={values.email}
                 onChange={(event) => updateField('email', event.target.value)}
                 placeholder="nombre@entidad.edu.co"
               />
             </Field>
-            <Field label="Teléfono" optional="Opcional">
+            <Field
+              label="Teléfono"
+              optional="(opcional)"
+              error={shouldShowError('phone') ? errors.phone : undefined}
+            >
               <Input
+                error={shouldShowError('phone') ? errors.phone : undefined}
                 type="tel"
+                maxLength={LIMITS.phone}
                 value={values.phone}
                 onChange={(event) => updateField('phone', event.target.value)}
                 placeholder="Ej. 601 323 9300"
@@ -343,6 +469,7 @@ export default function NewProposal() {
             >
               <Input
                 error={shouldShowError('title') ? errors.title : undefined}
+                maxLength={LIMITS.title}
                 value={values.title}
                 onChange={(event) => updateField('title', event.target.value)}
                 placeholder="Escribe un título breve y descriptivo"
@@ -365,9 +492,15 @@ export default function NewProposal() {
                 <option value="Proyecto especial">Proyecto especial</option>
               </Select>
             </Field>
-            <Field label="Fecha estimada de inicio" optional="Opcional">
+            <Field
+              label="Fecha estimada de inicio"
+              required
+              error={shouldShowError('startDate') ? errors.startDate : undefined}
+            >
               <Input
+                error={shouldShowError('startDate') ? errors.startDate : undefined}
                 type="date"
+                min={getTodayLocal()}
                 value={values.startDate}
                 onChange={(event) => updateField('startDate', event.target.value)}
               />
@@ -381,18 +514,25 @@ export default function NewProposal() {
             >
               <TextArea
                 error={shouldShowError('description') ? errors.description : undefined}
-                maxLength={1000}
+                maxLength={LIMITS.description}
                 value={values.description}
                 onChange={(event) => updateField('description', event.target.value)}
                 placeholder="Describe el propósito, alcance y resultados esperados de la propuesta."
               />
               <span className="flex items-center justify-between gap-3 text-[8px] text-muted">
                 <span>{shouldShowError('description') ? errors.description : ' '}</span>
-                <span>{values.description.length} / 1000</span>
+                <span>{values.description.length} / {LIMITS.description}</span>
               </span>
             </Field>
-            <Field label="Justificación o necesidad" optional="Recomendado" wide>
+            <Field
+              label="Justificación o necesidad"
+              optional="(opcional)"
+              error={shouldShowError('justification') ? errors.justification : undefined}
+              wide
+            >
               <TextArea
+                error={shouldShowError('justification') ? errors.justification : undefined}
+                maxLength={LIMITS.justification}
                 value={values.justification}
                 onChange={(event) => updateField('justification', event.target.value)}
                 placeholder="Explica la situación que motiva esta propuesta y su importancia."
@@ -416,6 +556,12 @@ export default function NewProposal() {
                 <p className="mt-2 text-[8px] text-muted">
                   {proposalFiles.length} archivo{proposalFiles.length === 1 ? '' : 's'} válido{proposalFiles.length === 1 ? '' : 's'} seleccionado{proposalFiles.length === 1 ? '' : 's'}.
                 </p>
+              )}
+              <p className="mt-2 text-[8px] text-muted">
+                Máximo {MAX_FILES} archivos y {MAX_TOTAL_FILES_MB} MB en total por envío.
+              </p>
+              {errors.files && (
+                <p className="mt-1.5 text-[8px] text-danger" role="alert">{errors.files}</p>
               )}
             </div>
             {isFaculty && (
@@ -488,7 +634,7 @@ export default function NewProposal() {
               <button
                 className="h-[38px] rounded-md border border-line bg-white px-3.5 text-[10px] font-semibold text-body hover:bg-primary-soft"
                 type="button"
-                onClick={() => setNotification('draft')}
+                onClick={saveDraft}
               >
                 Guardar borrador
               </button>
@@ -539,7 +685,7 @@ export default function NewProposal() {
             </div>
           </dl>
           <div className="m-3 rounded-md bg-primary-soft p-2.5 text-[8px] leading-[13px] text-body">
-            Podrás guardar la propuesta como borrador y continuar más adelante.
+            Podrás guardar la propuesta como borrador y continuar más adelante durante esta sesión. Los archivos adjuntos no se guardan.
           </div>
         </aside>
       </div>
@@ -584,13 +730,9 @@ export default function NewProposal() {
 
       <Alert
         open={notification !== null}
-        variant="success"
-        title={notification === 'success' ? 'Propuesta enviada correctamente' : 'Borrador guardado'}
-        description={
-          notification === 'success'
-            ? 'La propuesta fue registrada correctamente.'
-            : 'Podrás continuar editando la propuesta más adelante.'
-        }
+        variant={notification === 'draft-error' ? 'danger' : 'success'}
+        title={NOTIFICATIONS[notification ?? 'draft'].title}
+        description={NOTIFICATIONS[notification ?? 'draft'].description}
         icon={<CheckIcon className="size-[19px]" strokeWidth={1.8} aria-hidden="true" />}
         action={
           notification === 'success' ? (

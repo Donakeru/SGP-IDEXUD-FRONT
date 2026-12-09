@@ -9,7 +9,10 @@ type CommentListProps = {
   comments: readonly Comment[]
   emptyTitle?: string
   emptyDescription?: string
-  /** Si se define, el botón "Responder" lo invoca con el comentario. */
+  /**
+   * Muestra el botón "Responder" y lo invoca con el comentario. Sin esta
+   * función (por ejemplo si no hay formulario de comentario) no se muestra.
+   */
   onReply?: (comment: Comment) => void
   hasMore?: boolean
   isLoadingMore?: boolean
@@ -51,13 +54,15 @@ function CommentItem({
             Documento: {comment.documentName}
           </small>
         )}
-        <button
-          className="mt-2 border-0 bg-transparent p-0 text-[8px] font-semibold text-primary-strong hover:underline"
-          type="button"
-          onClick={() => onReply?.(comment)}
-        >
-          Responder
-        </button>
+        {onReply && (
+          <button
+            className="mt-2 border-0 bg-transparent p-0 text-[8px] font-semibold text-primary-strong hover:underline"
+            type="button"
+            onClick={() => onReply(comment)}
+          >
+            Responder
+          </button>
+        )}
       </div>
       <div className="flex items-start gap-2 md:justify-end">
         <span
